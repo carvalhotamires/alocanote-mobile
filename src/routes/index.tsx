@@ -1,13 +1,125 @@
-import React from 'react';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
+import React, { useMemo } from 'react';
+import { View, ActivityIndicator, StyleSheet, Platform } from 'react-native';
+import {
+  NavigationContainer,
+  LinkingOptions,
+  getStateFromPath as defaultGetStateFromPath,
+} from '@react-navigation/native';
+import * as Linking from 'expo-linking';
 
 import { useAuth } from '../contexts/AuthContext';
 import { AuthRoutes } from './auth.routes';
 import { AppRoutes } from './app.routes';
+import { RootStackParamList } from '../types/navigation';
+
+function parseQueryParams(path: string): Record<string, string> {
+  const queryIndex = path.indexOf('?');
+  if (queryIndex === -1) {
+    return {};
+  }
+
+  const queryString = path.slice(queryIndex + 1).split('#')[0];
+  const params: Record<string, string> = {};
+
+  for (const part of queryString.split('&')) {
+    if (!part) continue;
+    const eqIndex = part.indexOf('=');
+    const rawKey = eqIndex === -1 ? part : part.slice(0, eqIndex);
+    const rawValue = eqIndex === -1 ? '' : part.slice(eqIndex + 1);
+    if (!rawKey) continue;
+    try {
+      params[decodeURIComponent(rawKey)] = decodeURIComponent(rawValue.replace(/\+/g, ' '));
+    } catch {
+      params[rawKey] = rawValue;
+    }
+  }
+
+  return params;
+}
 
 export function Routes() {
   const { isAuthenticated, isLoadingAuth } = useAuth();
+
+  const linking = useMemo<LinkingOptions<RootStackParamList>>(() => {
+    const prefixes: string[] = [
+      Linking.createURL('/'),
+      'alocanote://',
+      'https://alocanote.vercel.app',
+    ];
+
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+      if (!prefixes.includes(window.location.origin)) {
+        prefixes.push(window.location.origin);
+      }
+    }
+
+    return {
+      prefixes,
+      config: {
+        screens: {
+          Login: 'login',
+          Cadastro: 'cadastro',
+          EsqueciSenha: 'redefinir-senha',
+          VerificarEmail: 'verificar-email',
+        },
+      },
+      getStateFromPath(path, options) {
+        if (!isAuthenticated) {
+          const queryParams = parseQueryParams(path);
+          const cleanPathname = path.split('?')[0].split('#')[0].replace(/^\/+|\/+$/g, '').toLowerCase();
+
+          // Qualquer link de ação do Firebase com oobCode (resetPassword ou verifyEmail)
+          // abre a tela de validação/redefinição diretamente
+          if (queryParams.oobCode) {
+            return {
+              routes: [
+                {
+                  name: 'EsqueciSenha',
+                  params: {
+                    oobCode: queryParams.oobCode,
+                    mode: queryParams.mode,
+                    email: queryParams.email,
+                  },
+                },
+              ],
+            };
+          }
+
+          if (
+            cleanPathname === 'redefinir-senha' ||
+            cleanPathname === 'esqueci-senha' ||
+            cleanPathname === 'auth/action' ||
+            cleanPathname === '__/auth/action'
+          ) {
+            return {
+              routes: [
+                {
+                  name: 'EsqueciSenha',
+                  params: queryParams.email ? { email: queryParams.email } : undefined,
+                },
+              ],
+            };
+          }
+
+          if (cleanPathname === 'login' && queryParams.resetSuccess) {
+            return {
+              routes: [
+                {
+                  name: 'Login',
+                  params: {
+                    resetSuccess: queryParams.resetSuccess,
+                    email: queryParams.email,
+                  },
+                },
+              ],
+            };
+          }
+        }
+
+        return defaultGetStateFromPath(path, options);
+      },
+    };
+  }, [isAuthenticated]);
 
   if (isLoadingAuth) {
     return (
@@ -18,7 +130,7 @@ export function Routes() {
   }
 
   return (
-    <NavigationContainer>
+    <NavigationContainer linking={linking}>
       {isAuthenticated ? <AppRoutes /> : <AuthRoutes />}
     </NavigationContainer>
   );

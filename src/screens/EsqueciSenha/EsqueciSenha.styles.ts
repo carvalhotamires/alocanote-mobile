@@ -166,6 +166,19 @@ export const styles = StyleSheet.create({
     color: '#6B7280',
     marginTop: 5,
   },
+  validatingBox: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 20,
+    marginBottom: 8,
+  },
+  validatingText: {
+    marginTop: 14,
+    fontSize: 14,
+    color: '#4B5563',
+    textAlign: 'center',
+    lineHeight: 20,
+  },
   secondaryButton: {
     marginTop: 4,
   },

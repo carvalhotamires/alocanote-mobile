@@ -1,6 +1,7 @@
 export type AuthStackParamList = {
-  Login: { email?: string } | undefined;
+  Login: { email?: string; successMessage?: string } | undefined;
   Cadastro: undefined;
+  EsqueciSenha: { email?: string; oobCode?: string } | undefined;
   VerificarEmail: {
     email: string;
     password?: string;

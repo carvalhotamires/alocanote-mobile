@@ -46,6 +46,16 @@ export function Login() {
     }
   }, [route.params?.email]);
 
+  useEffect(() => {
+    if (route.params?.successMessage) {
+      setFeedback({
+        type: 'success',
+        title: 'Senha redefinida',
+        message: route.params.successMessage,
+      });
+    }
+  }, [route.params?.successMessage]);
+
   const handleLogin = async () => {
     const emailLimpo = email.trim().toLowerCase();
     setFeedback(null);
@@ -155,6 +165,21 @@ export function Login() {
                 />
               </Pressable>
             </View>
+
+            <Pressable
+              onPress={() =>
+                navigation.navigate('EsqueciSenha', {
+                  email: email.trim().toLowerCase() || undefined,
+                })
+              }
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.forgotPasswordPressable,
+                pressed && styles.forgotPasswordPressed,
+              ]}
+            >
+              <Text style={styles.forgotPasswordText}>Esqueci minha senha</Text>
+            </Pressable>
           </View>
 
           <FeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />

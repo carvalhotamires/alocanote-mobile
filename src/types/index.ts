@@ -78,6 +78,7 @@ export interface FirebaseAuthRequestDTO {
   profilePictureUrl?: string | null;
   role?: Role;
   customRole?: string | null;
+  password?: string;
 }
 
 export interface LoginResponseDTO {

@@ -85,6 +85,20 @@ export const styles = StyleSheet.create({
     paddingLeft: 10,
     paddingVertical: 8,
   },
+  forgotPasswordPressable: {
+    alignSelf: 'flex-end',
+    paddingVertical: 4,
+    paddingHorizontal: 2,
+    marginTop: 2,
+  },
+  forgotPasswordPressed: {
+    opacity: 0.6,
+  },
+  forgotPasswordText: {
+    color: '#4B0082',
+    fontSize: 13,
+    fontWeight: '700',
+  },
   dividerContainer: {
     flexDirection: 'row',
     alignItems: 'center',

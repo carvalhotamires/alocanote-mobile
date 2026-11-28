@@ -84,6 +84,7 @@ export const authService = {
               email: fbResult.email,
               name: fbResult.name,
               profilePictureUrl: fbResult.photoUrl,
+              password: credentials.password,
             });
             return response.data;
           }
@@ -216,14 +217,52 @@ export const authService = {
   },
 
   async requestPasswordReset(email: string): Promise<void> {
-    await firebaseAuthClient.sendPasswordResetEmail(email);
+    const normalizedEmail = email.trim().toLowerCase();
+    await api.post('/auth/forgot-password', { email: normalizedEmail });
+    await firebaseAuthClient.sendPasswordResetEmail(normalizedEmail);
   },
 
   async confirmPasswordReset(params: {
     codeOrLink: string;
     newPassword: string;
   }): Promise<{ email: string }> {
-    return firebaseAuthClient.confirmPasswordReset(params.codeOrLink, params.newPassword);
+    const result = await firebaseAuthClient.confirmPasswordReset(
+      params.codeOrLink,
+      params.newPassword
+    );
+
+    if (result.email) {
+      try {
+        const fbSession = await firebaseAuthClient.signInWithEmailAndPassword(
+          result.email,
+          params.newPassword
+        );
+        if (fbSession?.idToken) {
+          await api.post('/auth/reset-password', {
+            idToken: fbSession.idToken,
+            newPassword: params.newPassword,
+          });
+        }
+      } catch (syncError) {
+        console.warn('Sincronização imediata de senha adiada para o próximo login:', syncError);
+      } finally {
+        await firebaseAuthClient.signOut();
+      }
+    }
+
+    return result;
+  },
+
+  async syncProfilePasswordInFirebase(params: {
+    email: string;
+    currentPassword: string;
+    newPassword: string;
+  }): Promise<void> {
+    await firebaseAuthClient.updateCurrentUserPassword(
+      params.email,
+      params.currentPassword,
+      params.newPassword
+    );
   },
 
   async signOutFirebase(): Promise<void> {

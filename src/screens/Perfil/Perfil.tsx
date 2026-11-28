@@ -16,6 +16,7 @@ import { useNavigation } from '@react-navigation/native';
 import { Ionicons, Feather } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../../contexts/AuthContext';
+import { authService } from '../../services/authService';
 import { userService } from '../../services/userService';
 import { getApiErrorMessage } from '../../services/api';
 import { Role } from '../../types';
@@ -267,6 +268,13 @@ export function Perfil() {
         currentPassword: senhaAtual,
         newPassword: novaSenha,
       });
+      if (user?.email) {
+        await authService.syncProfilePasswordInFirebase({
+          email: user.email,
+          currentPassword: senhaAtual,
+          newPassword: novaSenha,
+        });
+      }
       setSenhaAtual('');
       setNovaSenha('');
       setConfirmarSenha('');

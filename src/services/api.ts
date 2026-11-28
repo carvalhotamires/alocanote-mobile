@@ -192,7 +192,9 @@ api.interceptors.response.use(
       requestUrl.includes('/auth/login') ||
       requestUrl.includes('/auth/register') ||
       requestUrl.includes('/auth/firebase') ||
-      requestUrl.includes('/auth/google');
+      requestUrl.includes('/auth/google') ||
+      requestUrl.includes('/auth/forgot-password') ||
+      requestUrl.includes('/auth/reset-password');
 
     if (status === 401 && !isPublicAuthRoute) {
       await clearStoredAuthSession();

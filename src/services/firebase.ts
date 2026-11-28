@@ -2,15 +2,18 @@ import { Platform } from 'react-native';
 import { initializeApp, getApps, getApp, FirebaseApp } from 'firebase/app';
 import {
   getAuth,
+  EmailAuthProvider,
   GoogleAuthProvider,
   signInWithCredential,
   signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  reauthenticateWithCredential,
   sendEmailVerification,
   sendPasswordResetEmail,
   verifyPasswordResetCode,
   confirmPasswordReset,
+  updatePassword,
   updateProfile,
   reload,
   signOut as firebaseSignOut,
@@ -381,6 +384,36 @@ export const firebaseAuthClient = {
       throw new Error(
         'Não foi possível cadastrar a nova senha. Verifique o código informado e tente novamente.'
       );
+    }
+  },
+
+  async updateCurrentUserPassword(
+    email: string,
+    currentPassword: string,
+    newPassword: string
+  ): Promise<void> {
+    const auth = getFirebaseAuth();
+    if (!auth || !email.trim() || !currentPassword || !newPassword) {
+      return;
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+
+    try {
+      let targetUser = auth.currentUser;
+      if (targetUser && targetUser.email?.trim().toLowerCase() === normalizedEmail) {
+        const credential = EmailAuthProvider.credential(normalizedEmail, currentPassword);
+        await reauthenticateWithCredential(targetUser, credential);
+      } else {
+        const signedIn = await signInWithEmailAndPassword(auth, normalizedEmail, currentPassword);
+        targetUser = signedIn.user;
+      }
+
+      if (targetUser) {
+        await updatePassword(targetUser, newPassword);
+      }
+    } catch {
+      // Ignora falha silenciosa (ex: contas seed locais sem registro no Firebase)
     }
   },
 

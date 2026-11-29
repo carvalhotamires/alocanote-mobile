@@ -17,6 +17,7 @@ import { getApiErrorMessage, wakeUpBackend } from '../../services/api';
 import { isEmailNotVerifiedError } from '../../services/authService';
 import { AuthStackParamList } from '../../types/navigation';
 import { PrimaryButton } from '../../components/PrimaryButton/PrimaryButton';
+import { FeedbackBanner, FeedbackState } from '../../components/FeedbackBanner/FeedbackBanner';
 import { dataCy } from '../../utils/dataCy';
 import { styles } from './Login.styles';
 
@@ -29,7 +30,7 @@ export function Login() {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
+  const [feedback, setFeedback] = useState<FeedbackState | null>(null);
 
   const { signIn } = useAuth();
   const navigation = useNavigation<LoginNavProp>();
@@ -50,21 +51,37 @@ export function Login() {
     if (route.params?.successMessage) {
       setFeedback({
         type: 'success',
-        title: 'Senha redefinida',
+        title: 'Tudo certo',
         message: route.params.successMessage,
       });
+    } else if (route.params?.resetSuccess) {
+      setFeedback({
+        type: 'success',
+        title: 'Senha redefinida',
+        message: 'Sua nova senha foi cadastrada com sucesso! Faça login para continuar.',
+      });
     }
-  }, [route.params?.successMessage]);
+  }, [route.params?.successMessage, route.params?.resetSuccess]);
 
   const handleLogin = async () => {
-    setErrorMessage('');
     const emailLimpo = email.trim().toLowerCase();
     setFeedback(null);
 
     if (!emailLimpo || !password) {
-      const msg = 'Por favor, preencha o e-mail e a senha.';
-      setErrorMessage(msg);
-      Alert.alert('Campos obrigatórios', msg);
+      setFeedback({
+        type: 'warning',
+        title: 'Campos obrigatórios',
+        message: 'Por favor, preencha o e-mail e a senha.',
+      });
+      return;
+    }
+
+    if (!emailLimpo.includes('@') || !emailLimpo.includes('.')) {
+      setFeedback({
+        type: 'warning',
+        title: 'E-mail inválido',
+        message: 'Digite um endereço de e-mail válido para continuar.',
+      });
       return;
     }
 
@@ -88,8 +105,11 @@ export function Login() {
         error,
         'Credenciais inválidas ou não foi possível conectar ao servidor.'
       );
-      setErrorMessage(mensagem);
-      Alert.alert('Erro na Autenticação', mensagem);
+      setFeedback({
+        type: 'error',
+        title: 'Erro na autenticação',
+        message: mensagem,
+      });
     } finally {
       setIsLoading(false);
     }
@@ -182,11 +202,11 @@ export function Login() {
             </Pressable>
           </View>
 
-          {!!errorMessage && (
-            <View style={styles.errorContainer} {...dataCy('mensagem-erro')}>
-              <Text style={styles.errorText}>{errorMessage}</Text>
+          {feedback ? (
+            <View {...dataCy('mensagem-erro')}>
+              <FeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
             </View>
-          )}
+          ) : null}
 
           <PrimaryButton
             title="Entrar"

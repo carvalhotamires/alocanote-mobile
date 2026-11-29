@@ -222,6 +222,14 @@ export const authService = {
     await firebaseAuthClient.sendPasswordResetEmail(normalizedEmail);
   },
 
+  async verifyPasswordResetCode(codeOrLink: string): Promise<{ code: string; email: string }> {
+    return firebaseAuthClient.verifyPasswordResetCode(codeOrLink);
+  },
+
+  async applyEmailVerificationCode(codeOrLink: string): Promise<void> {
+    return firebaseAuthClient.applyEmailVerificationCode(codeOrLink);
+  },
+
   async confirmPasswordReset(params: {
     codeOrLink: string;
     newPassword: string;

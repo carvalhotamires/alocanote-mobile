@@ -13,10 +13,12 @@ import {
   sendPasswordResetEmail,
   verifyPasswordResetCode,
   confirmPasswordReset,
+  applyActionCode,
   updatePassword,
   updateProfile,
   reload,
   signOut as firebaseSignOut,
+  ActionCodeSettings,
   Auth,
 } from 'firebase/auth';
 
@@ -82,6 +84,25 @@ function extractPasswordResetCode(codeOrLink: string): string {
   }
 
   return cleaned;
+}
+
+function resolvePasswordResetActionCodeSettings(): ActionCodeSettings | undefined {
+  const defaultProdUrl = 'https://alocanote.vercel.app/login?resetSuccess=1';
+
+  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.location?.origin) {
+    const origin = window.location.origin.replace(/\/+$/, '');
+    if (origin.startsWith('https://') || origin.startsWith('http://localhost') || origin.startsWith('http://127.0.0.1')) {
+      return {
+        url: `${origin}/login?resetSuccess=1`,
+        handleCodeInApp: false,
+      };
+    }
+  }
+
+  return {
+    url: defaultProdUrl,
+    handleCodeInApp: false,
+  };
 }
 
 export const firebaseAuthClient = {
@@ -307,8 +328,23 @@ export const firebaseAuthClient = {
     }
 
     const normalizedEmail = email.trim().toLowerCase();
+    const actionCodeSettings = resolvePasswordResetActionCodeSettings();
 
     try {
+      if (actionCodeSettings) {
+        try {
+          await sendPasswordResetEmail(auth, normalizedEmail, actionCodeSettings);
+          return;
+        } catch (settingsError: any) {
+          const settingsCode = settingsError?.code;
+          if (
+            settingsCode !== 'auth/unauthorized-continue-uri' &&
+            settingsCode !== 'auth/invalid-continue-uri'
+          ) {
+            throw settingsError;
+          }
+        }
+      }
       await sendPasswordResetEmail(auth, normalizedEmail);
     } catch (error: any) {
       const code = error?.code;
@@ -329,6 +365,79 @@ export const firebaseAuthClient = {
       throw new Error(
         'Não foi possível enviar o e-mail de redefinição de senha. Tente novamente em instantes.'
       );
+    }
+  },
+
+  async verifyPasswordResetCode(codeOrLink: string): Promise<{ code: string; email: string }> {
+    const auth = getFirebaseAuth();
+    if (!auth) {
+      throw new Error(
+        'O Firebase Authentication não está configurado neste ambiente. Configure as variáveis EXPO_PUBLIC_FIREBASE_* no arquivo .env.'
+      );
+    }
+
+    const code = extractPasswordResetCode(codeOrLink);
+    if (!code) {
+      throw new Error('Link de redefinição inválido ou incompleto. Solicite um novo e-mail.');
+    }
+
+    try {
+      const email = await verifyPasswordResetCode(auth, code);
+      return { code, email: email.trim().toLowerCase() };
+    } catch (error: any) {
+      const errorCode = error?.code;
+      if (errorCode === 'auth/expired-action-code') {
+        throw new Error(
+          'Este link de redefinição expirou. Solicite um novo e-mail de recuperação.'
+        );
+      }
+      if (errorCode === 'auth/invalid-action-code') {
+        throw new Error(
+          'Este link de redefinição é inválido ou já foi utilizado. Solicite um novo e-mail de recuperação.'
+        );
+      }
+      if (errorCode === 'auth/user-disabled') {
+        throw new Error('Esta conta está desativada. Entre em contato com o administrador.');
+      }
+      if (errorCode === 'auth/user-not-found') {
+        throw new Error('Nenhuma conta encontrada para este link de redefinição.');
+      }
+      if (errorCode === 'auth/network-request-failed') {
+        throw new Error('Sem conexão com a internet. Verifique sua rede e tente novamente.');
+      }
+      throw new Error(
+        'Não foi possível validar o link de redefinição. Solicite um novo e-mail e tente novamente.'
+      );
+    }
+  },
+
+  async applyEmailVerificationCode(codeOrLink: string): Promise<void> {
+    const auth = getFirebaseAuth();
+    if (!auth) {
+      throw new Error(
+        'O Firebase Authentication não está configurado neste ambiente. Configure as variáveis EXPO_PUBLIC_FIREBASE_* no arquivo .env.'
+      );
+    }
+
+    const code = extractPasswordResetCode(codeOrLink);
+    if (!code) {
+      throw new Error('Link de verificação de e-mail inválido.');
+    }
+
+    try {
+      await applyActionCode(auth, code);
+    } catch (error: any) {
+      const errorCode = error?.code;
+      if (errorCode === 'auth/expired-action-code') {
+        throw new Error('Este link de verificação expirou. Solicite um novo e-mail de confirmação.');
+      }
+      if (errorCode === 'auth/invalid-action-code') {
+        throw new Error('Este link de verificação é inválido ou já foi utilizado.');
+      }
+      if (errorCode === 'auth/network-request-failed') {
+        throw new Error('Sem conexão com a internet. Verifique sua rede e tente novamente.');
+      }
+      throw new Error('Não foi possível confirmar seu e-mail através deste link.');
     }
   },
 

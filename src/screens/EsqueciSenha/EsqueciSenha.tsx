@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   KeyboardAvoidingView,
+  ActivityIndicator,
   Platform,
   useWindowDimensions,
 } from 'react-native';
@@ -23,9 +24,37 @@ import { styles } from './EsqueciSenha.styles';
 type EsqueciSenhaNavProp = NativeStackNavigationProp<AuthStackParamList, 'EsqueciSenha'>;
 type EsqueciSenhaRouteProp = RouteProp<AuthStackParamList, 'EsqueciSenha'>;
 
-type ResetStage = 'solicitar' | 'redefinir';
+type ResetStage = 'solicitar' | 'aguardando' | 'validando' | 'redefinir';
 
 const RESEND_COOLDOWN_SECONDS = 60;
+
+function readWebActionParams(): { oobCode: string; mode: string } {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.location?.search) {
+    return { oobCode: '', mode: '' };
+  }
+  try {
+    const params = new URLSearchParams(window.location.search);
+    return {
+      oobCode: params.get('oobCode')?.trim() || '',
+      mode: params.get('mode')?.trim() || '',
+    };
+  } catch {
+    return { oobCode: '', mode: '' };
+  }
+}
+
+function clearWebActionQueryParams(): void {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.history?.replaceState) {
+    return;
+  }
+  try {
+    if (window.location.search.includes('oobCode=')) {
+      window.history.replaceState({}, document.title, window.location.pathname || '/redefinir-senha');
+    }
+  } catch {
+    // Ignora falha ao limpar parâmetros da barra de endereço
+  }
+}
 
 export function EsqueciSenha() {
   const navigation = useNavigation<EsqueciSenhaNavProp>();
@@ -34,10 +63,13 @@ export function EsqueciSenha() {
   const { width } = useWindowDimensions();
   const isDesktop = width >= 768;
 
-  const initialCode = route.params?.oobCode?.trim() || '';
-  const [stage, setStage] = useState<ResetStage>(initialCode ? 'redefinir' : 'solicitar');
+  const webParams = readWebActionParams();
+  const incomingCode = route.params?.oobCode?.trim() || webParams.oobCode;
+  const incomingMode = route.params?.mode?.trim() || webParams.mode;
+
+  const [stage, setStage] = useState<ResetStage>(incomingCode ? 'validando' : 'solicitar');
   const [email, setEmail] = useState(route.params?.email?.trim().toLowerCase() || '');
-  const [codeOrLink, setCodeOrLink] = useState(initialCode);
+  const [verifiedCode, setVerifiedCode] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -58,6 +90,8 @@ export function EsqueciSenha() {
     return null;
   });
 
+  const lastProcessedCodeRef = useRef<string>('');
+
   useEffect(() => {
     if (cooldown <= 0) {
       return;
@@ -67,6 +101,86 @@ export function EsqueciSenha() {
     }, 1000);
     return () => clearInterval(timer);
   }, [cooldown]);
+
+  // A tela "Criar nova senha" só é desbloqueada mediante validação real do link (oobCode) recebido por e-mail
+  useEffect(() => {
+    if (!incomingCode || incomingCode === lastProcessedCodeRef.current) {
+      return;
+    }
+
+    lastProcessedCodeRef.current = incomingCode;
+    let isMounted = true;
+
+    const validateActionLink = async () => {
+      setStage('validando');
+      setFeedback(null);
+      setVerifiedCode('');
+      clearWebActionQueryParams();
+
+      if (incomingMode === 'verifyEmail') {
+        try {
+          await authService.applyEmailVerificationCode(incomingCode);
+          if (!isMounted) return;
+          navigation.reset({
+            index: 0,
+            routes: [
+              {
+                name: 'Login',
+                params: {
+                  email: email.trim().toLowerCase() || undefined,
+                  successMessage: 'Seu e-mail foi confirmado com sucesso! Faça login para continuar.',
+                },
+              },
+            ],
+          });
+        } catch (error) {
+          if (!isMounted) return;
+          setStage('solicitar');
+          setFeedback({
+            type: 'error',
+            title: 'Link de verificação inválido',
+            message: getApiErrorMessage(
+              error,
+              'Este link de verificação expirou ou já foi utilizado. Solicite um novo e-mail.'
+            ),
+          });
+        }
+        return;
+      }
+
+      try {
+        const result = await authService.verifyPasswordResetCode(incomingCode);
+        if (!isMounted) return;
+
+        setVerifiedCode(result.code);
+        setEmail(result.email);
+        setStage('redefinir');
+        setFeedback({
+          type: 'success',
+          title: 'Link confirmado',
+          message: 'Seu acesso à redefinição foi liberado. Defina sua nova senha abaixo.',
+        });
+      } catch (error) {
+        if (!isMounted) return;
+        setVerifiedCode('');
+        setStage('solicitar');
+        setFeedback({
+          type: 'error',
+          title: 'Link inválido ou expirado',
+          message: getApiErrorMessage(
+            error,
+            'Este link de redefinição é inválido ou expirou. Informe seu e-mail para solicitar um novo link.'
+          ),
+        });
+      }
+    };
+
+    validateActionLink();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [incomingCode, incomingMode, navigation]);
 
   const validateEmail = (value: string): string | null => {
     const emailLimpo = value.trim().toLowerCase();
@@ -101,13 +215,14 @@ export function EsqueciSenha() {
     try {
       await authService.requestPasswordReset(emailLimpo);
       setEmail(emailLimpo);
-      setStage('redefinir');
+      setVerifiedCode('');
+      setStage('aguardando');
       setCooldown(RESEND_COOLDOWN_SECONDS);
       setFeedback({
         type: 'success',
         title: 'E-mail enviado',
         message:
-          'Enviamos as instruções de redefinição para o seu e-mail. Confira a caixa de entrada e também a pasta de spam.',
+          'Enviamos o link de redefinição para o seu e-mail. Acesse esse link na sua caixa de entrada ou pasta de spam para liberar a nova senha.',
       });
     } catch (error) {
       console.error('Erro ao solicitar redefinição de senha:', error);
@@ -127,11 +242,12 @@ export function EsqueciSenha() {
   const handleConfirmNewPassword = async () => {
     setFeedback(null);
 
-    if (!codeOrLink.trim()) {
+    if (!verifiedCode) {
+      setStage('solicitar');
       setFeedback({
         type: 'warning',
-        title: 'Código obrigatório',
-        message: 'Cole o código ou link de redefinição recebido no seu e-mail.',
+        title: 'Acesso bloqueado',
+        message: 'Acesse o link enviado para o seu e-mail antes de criar uma nova senha.',
       });
       return;
     }
@@ -170,7 +286,7 @@ export function EsqueciSenha() {
 
     try {
       const result = await authService.confirmPasswordReset({
-        codeOrLink,
+        codeOrLink: verifiedCode,
         newPassword: senhaLimpa,
       });
 
@@ -195,7 +311,7 @@ export function EsqueciSenha() {
         title: 'Erro ao definir nova senha',
         message: getApiErrorMessage(
           error,
-          'Não foi possível cadastrar a nova senha. Verifique o código informado e tente novamente.'
+          'Não foi possível cadastrar a nova senha. Solicite um novo link de redefinição e tente novamente.'
         ),
       });
     } finally {
@@ -209,15 +325,20 @@ export function EsqueciSenha() {
     });
   };
 
-  const handleGoToResetStage = () => {
-    setFeedback(null);
-    setStage('redefinir');
-  };
-
   const handleGoToRequestStage = () => {
     setFeedback(null);
+    setVerifiedCode('');
     setStage('solicitar');
   };
+
+  const badgeIcon: keyof typeof Ionicons.glyphMap =
+    stage === 'solicitar'
+      ? 'key-outline'
+      : stage === 'aguardando'
+        ? 'mail-unread-outline'
+        : stage === 'validando'
+          ? 'shield-checkmark-outline'
+          : 'lock-open-outline';
 
   return (
     <KeyboardAvoidingView
@@ -237,18 +358,14 @@ export function EsqueciSenha() {
       >
         <View style={[styles.contentBox, isDesktop && styles.contentBoxDesktop]}>
           <View style={styles.iconBadge}>
-            <Ionicons
-              name={stage === 'solicitar' ? 'key-outline' : 'lock-open-outline'}
-              size={38}
-              color="#4B0082"
-            />
+            <Ionicons name={badgeIcon} size={38} color="#4B0082" />
           </View>
 
-          {stage === 'solicitar' ? (
+          {stage === 'solicitar' && (
             <>
               <Text style={styles.title}>Esqueci minha senha</Text>
               <Text style={styles.subtitle}>
-                Informe o e-mail cadastrado na sua conta para receber as instruções e cadastrar uma nova senha.
+                Informe o e-mail cadastrado na sua conta. Enviaremos um link seguro para liberar a criação de uma nova senha.
               </Text>
 
               <View style={styles.fieldBlock}>
@@ -280,24 +397,14 @@ export function EsqueciSenha() {
                 isLoading={isSendingEmail}
                 disabled={cooldown > 0}
               />
-
-              <Pressable
-                onPress={handleGoToResetStage}
-                style={({ pressed }) => [
-                  styles.switchStagePressable,
-                  pressed && styles.switchStagePressed,
-                ]}
-              >
-                <Text style={styles.switchStageText}>
-                  Já tenho o código ou link para criar nova senha
-                </Text>
-              </Pressable>
             </>
-          ) : (
+          )}
+
+          {stage === 'aguardando' && (
             <>
-              <Text style={styles.title}>Criar nova senha</Text>
+              <Text style={styles.title}>Verifique seu e-mail</Text>
               <Text style={styles.subtitle}>
-                Redefina pelo link recebido no e-mail ou cole o código/link abaixo para definir sua nova senha agora mesmo.
+                Para proteger sua conta, a tela de criar nova senha fica bloqueada até você acessar o link enviado para o e-mail abaixo:
               </Text>
 
               {email.trim() ? (
@@ -308,8 +415,8 @@ export function EsqueciSenha() {
 
               <View style={styles.instructionsCard}>
                 <View style={styles.instructionsHeader}>
-                  <Ionicons name="mail-outline" size={18} color="#4B0082" />
-                  <Text style={styles.instructionsTitle}>Como redefinir sua senha</Text>
+                  <Ionicons name="lock-closed-outline" size={18} color="#4B0082" />
+                  <Text style={styles.instructionsTitle}>Tela bloqueada até abrir o link</Text>
                 </View>
 
                 <View style={styles.stepRow}>
@@ -317,41 +424,84 @@ export function EsqueciSenha() {
                     <Text style={styles.stepNumberText}>1</Text>
                   </View>
                   <Text style={styles.stepText}>
-                    Abra o e-mail de redefinição enviado (verifique também{' '}
+                    Abra sua caixa de entrada e procure o e-mail de redefinição de senha (confira também{' '}
                     <Text style={styles.stepTextBold}>Spam</Text> ou{' '}
                     <Text style={styles.stepTextBold}>Lixo eletrônico</Text>).
                   </Text>
                 </View>
 
-                <View style={[styles.stepRow, styles.stepRowLast]}>
+                <View style={styles.stepRow}>
                   <View style={styles.stepNumber}>
                     <Text style={styles.stepNumberText}>2</Text>
                   </View>
                   <Text style={styles.stepText}>
-                    Toque no <Text style={styles.stepTextBold}>link do e-mail</Text> ou cole o link/código abaixo e digite sua{' '}
-                    <Text style={styles.stepTextBold}>nova senha</Text>.
+                    Clique no <Text style={styles.stepTextBold}>link enviado no e-mail</Text> para validar sua solicitação e liberar a tela de{' '}
+                    <Text style={styles.stepTextBold}>Criar nova senha</Text>.
+                  </Text>
+                </View>
+
+                <View style={[styles.stepRow, styles.stepRowLast]}>
+                  <View style={styles.stepNumber}>
+                    <Text style={styles.stepNumberText}>3</Text>
+                  </View>
+                  <Text style={styles.stepText}>
+                    Depois de cadastrar sua nova senha pelo link, volte para o{' '}
+                    <Text style={styles.stepTextBold}>Login</Text> e acesse sua conta normalmente.
                   </Text>
                 </View>
               </View>
 
-              <View style={styles.fieldBlock}>
-                <Text style={styles.label}>Código ou link do e-mail</Text>
-                <TextInput
-                  style={styles.input}
-                  placeholder="Cole o link ou código recebido"
-                  placeholderTextColor="#7E758C"
-                  value={codeOrLink}
-                  onChangeText={(text) => {
-                    setCodeOrLink(text);
-                    if (feedback) setFeedback(null);
-                  }}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                />
-                <Text style={styles.helperText}>
-                  Aceita o código diretamente ou o link completo enviado no e-mail.
+              <FeedbackBanner feedback={feedback} onDismiss={() => setFeedback(null)} />
+
+              <PrimaryButton
+                title={
+                  cooldown > 0
+                    ? `Reenviar e-mail (${cooldown}s)`
+                    : 'Reenviar e-mail de redefinição'
+                }
+                variant="outline"
+                onPress={handleSendResetEmail}
+                isLoading={isSendingEmail}
+                disabled={cooldown > 0}
+                style={styles.secondaryButton}
+              />
+
+              <Pressable
+                onPress={handleGoToRequestStage}
+                style={({ pressed }) => [
+                  styles.switchStagePressable,
+                  pressed && styles.switchStagePressed,
+                ]}
+              >
+                <Text style={styles.switchStageText}>Alterar e-mail informado</Text>
+              </Pressable>
+            </>
+          )}
+
+          {stage === 'validando' && (
+            <>
+              <Text style={styles.title}>Validando link</Text>
+              <View style={styles.validatingBox}>
+                <ActivityIndicator size="large" color="#4B0082" />
+                <Text style={styles.validatingText}>
+                  Confirmando o link recebido por e-mail para liberar a criação da nova senha...
                 </Text>
               </View>
+            </>
+          )}
+
+          {stage === 'redefinir' && verifiedCode !== '' && (
+            <>
+              <Text style={styles.title}>Criar nova senha</Text>
+              <Text style={styles.subtitle}>
+                Link validado com sucesso! Cadastre abaixo a nova senha para sua conta.
+              </Text>
+
+              {email.trim() ? (
+                <View style={styles.emailPill}>
+                  <Text style={styles.emailPillText}>{email.trim().toLowerCase()}</Text>
+                </View>
+              ) : null}
 
               <View style={styles.fieldBlock}>
                 <Text style={styles.label}>Nova senha</Text>
@@ -419,43 +569,7 @@ export function EsqueciSenha() {
                 title="Salvar nova senha"
                 onPress={handleConfirmNewPassword}
                 isLoading={isSavingPassword}
-                disabled={isSendingEmail}
               />
-
-              {email.trim() ? (
-                <PrimaryButton
-                  title={
-                    cooldown > 0
-                      ? `Reenviar e-mail (${cooldown}s)`
-                      : 'Reenviar e-mail de redefinição'
-                  }
-                  variant="outline"
-                  onPress={handleSendResetEmail}
-                  isLoading={isSendingEmail}
-                  disabled={cooldown > 0 || isSavingPassword}
-                  style={styles.secondaryButton}
-                />
-              ) : (
-                <PrimaryButton
-                  title="Solicitar e-mail de redefinição"
-                  variant="outline"
-                  onPress={handleGoToRequestStage}
-                  disabled={isSavingPassword}
-                  style={styles.secondaryButton}
-                />
-              )}
-
-              {email.trim() ? (
-                <Pressable
-                  onPress={handleGoToRequestStage}
-                  style={({ pressed }) => [
-                    styles.switchStagePressable,
-                    pressed && styles.switchStagePressed,
-                  ]}
-                >
-                  <Text style={styles.switchStageText}>Alterar e-mail informado</Text>
-                </Pressable>
-              ) : null}
             </>
           )}
 

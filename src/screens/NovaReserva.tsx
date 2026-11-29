@@ -22,6 +22,7 @@ import { getApiErrorMessage, isUnauthorizedError } from '../services/api';
 import { NotebookResponseDTO, NotebookStatus } from '../types';
 import { AppStackParamList } from '../types/navigation';
 import { PrimaryButton } from '../components/PrimaryButton/PrimaryButton';
+import { FeedbackBanner, FeedbackState } from '../components/FeedbackBanner/FeedbackBanner';
 import { dataCy } from '../utils/dataCy';
 
 type NovaReservaNavProp = NativeStackNavigationProp<AppStackParamList, 'NovaReserva'>;

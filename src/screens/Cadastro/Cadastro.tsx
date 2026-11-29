@@ -69,7 +69,7 @@ export function Cadastro() {
     if (apenasNumeros.length > 7) formatado = `(${apenasNumeros.substring(0, 2)}) ${apenasNumeros.substring(2, 7)}-${apenasNumeros.substring(7, 11)}`;
 
     setTelefone(formatado);
-    if (feedback) setFeedback(null);
+    if (errorMessage) setErrorMessage('');
   };
 
   const handleCadastro = async () => {
@@ -79,26 +79,21 @@ export function Cadastro() {
     const confirmarEmailLimpo = confirmarEmail.trim().toLowerCase();
     const senhaLimpa = senha.trim();
 
-    setFeedback(null);
-
     if (!nomeLimpo || !emailLimpo || !confirmarEmailLimpo || !senhaLimpa) {
       const msg = 'Por favor, preencha nome, e-mail, confirmação de e-mail e senha.';
       setErrorMessage(msg);
-      Alert.alert('Campos obrigatórios', msg);
       return;
     }
 
     if (emailLimpo !== confirmarEmailLimpo) {
       const msg = 'O e-mail digitado e a confirmação de e-mail devem ser iguais.';
       setErrorMessage(msg);
-      Alert.alert('E-mails não coincidem', msg);
       return;
     }
 
     if (cargoSelecionado.chave === Role.OUTROS && !outroCargo.trim()) {
       const msg = 'Por favor, digite qual é o seu cargo.';
       setErrorMessage(msg);
-      Alert.alert('Campo obrigatório', msg);
       return;
     }
 
@@ -127,7 +122,6 @@ export function Cadastro() {
       console.error('Erro ao cadastrar usuário:', error);
       const mensagem = getApiErrorMessage(error, 'Não foi possível realizar o cadastro.');
       setErrorMessage(mensagem);
-      Alert.alert('Erro no Cadastro', mensagem);
     } finally {
       setIsLoading(false);
     }

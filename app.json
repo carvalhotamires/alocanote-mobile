@@ -35,7 +35,8 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Permitir que o AlocaNote acesse sua localização para registrar o local de retirada e devolução do notebook."
+          "locationWhenInUsePermission": "Permitir que o AlocaNote acesse sua localização para registrar o local de retirada e devolução do notebook.",
+          "isAndroidBackgroundLocationEnabled": false
         }
       ],
       "expo-status-bar"

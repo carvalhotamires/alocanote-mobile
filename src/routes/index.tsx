@@ -61,13 +61,28 @@ export function Routes() {
           Cadastro: 'cadastro',
           EsqueciSenha: 'redefinir-senha',
           VerificarEmail: 'verificar-email',
+
+          Home: '',
+          MainTabs: {
+            path: 'MainTabs',
+            screens: {
+              Notebooks: 'Notebooks',
+              MinhasReservas: 'MinhasReservas',
+            },
+          },
+          Notebooks: 'Notebooks',
+          MinhasReservas: 'MinhasReservas',
+          Calendario: 'Calendario',
+          NovaReserva: 'NovaReserva',
+          Perfil: 'Perfil',
+          Usuarios: 'Usuarios',
         },
       },
       getStateFromPath(path, options) {
-        if (!isAuthenticated) {
-          const queryParams = parseQueryParams(path);
-          const cleanPathname = path.split('?')[0].split('#')[0].replace(/^\/+|\/+$/g, '').toLowerCase();
+        const queryParams = parseQueryParams(path);
+        const cleanPathname = path.split('?')[0].split('#')[0].replace(/^\/+|\/+$/g, '').toLowerCase();
 
+        if (!isAuthenticated) {
           // Qualquer link de ação do Firebase com oobCode (resetPassword ou verifyEmail)
           // abre a tela de validação/redefinição diretamente
           if (queryParams.oobCode) {
@@ -114,6 +129,73 @@ export function Routes() {
               ],
             };
           }
+
+          return defaultGetStateFromPath(path, options);
+        }
+
+        // Se autenticado:
+        // Redirecionamento amigável para a Home raiz caso acesse /home, /Home ou vazio
+        if (cleanPathname === '' || cleanPathname === 'home') {
+          return {
+            routes: [{ name: 'Home' }],
+          };
+        }
+
+        // Acesso direto ou refresh para Notebooks
+        if (cleanPathname === 'notebooks' || cleanPathname === 'maintabs/notebooks') {
+          return {
+            routes: [
+              {
+                name: 'MainTabs',
+                state: {
+                  routes: [{ name: 'Notebooks' }],
+                },
+              },
+            ],
+          };
+        }
+
+        // Acesso direto ou refresh para Minhas Reservas / Calendário
+        if (
+          cleanPathname === 'minhasreservas' ||
+          cleanPathname === 'calendario' ||
+          cleanPathname === 'reservas' ||
+          cleanPathname === 'maintabs/minhasreservas'
+        ) {
+          return {
+            routes: [
+              {
+                name: 'MainTabs',
+                state: {
+                  routes: [{ name: 'MinhasReservas' }],
+                },
+              },
+            ],
+          };
+        }
+
+        if (cleanPathname === 'perfil') {
+          return {
+            routes: [{ name: 'Perfil' }],
+          };
+        }
+
+        if (cleanPathname === 'usuarios') {
+          return {
+            routes: [{ name: 'Usuarios' }],
+          };
+        }
+
+        if (cleanPathname === 'novareserva' || cleanPathname === 'nova-reserva') {
+          const notebookIdNum = queryParams.notebookId ? Number(queryParams.notebookId) : undefined;
+          return {
+            routes: [
+              {
+                name: 'NovaReserva',
+                params: notebookIdNum ? { notebookId: notebookIdNum } : undefined,
+              },
+            ],
+          };
         }
 
         return defaultGetStateFromPath(path, options);

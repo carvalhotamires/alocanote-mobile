@@ -14,15 +14,22 @@ import {
   MaterialCommunityIcons,
 } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useAuth } from '../../contexts/AuthContext';
+import { AppStackParamList } from '../../types/navigation';
 import { dataCy } from '../../utils/dataCy';
 import { styles } from './Home.styles';
 
+type HomeNavProp = NativeStackNavigationProp<AppStackParamList>;
+
 interface HomeProps {
-  navigation?: any;
+  navigation?: HomeNavProp;
 }
 
-export function Home({ navigation }: HomeProps) {
+export function Home({ navigation: propNavigation }: HomeProps) {
+  const hookNavigation = useNavigation<HomeNavProp>();
+  const navigation = propNavigation || hookNavigation;
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -32,19 +39,19 @@ export function Home({ navigation }: HomeProps) {
   const isAdmin = user?.role === 'ADMINISTRADOR';
 
   const handleOpenNotebooks = () => {
-    navigation?.navigate('MainTabs', { screen: 'Notebooks' });
+    navigation.navigate('MainTabs', { screen: 'Notebooks' });
   };
 
   const handleOpenReservas = () => {
-    navigation?.navigate('MainTabs', { screen: 'MinhasReservas' });
+    navigation.navigate('MainTabs', { screen: 'MinhasReservas' });
   };
 
   const handleOpenPerfil = () => {
-    navigation?.navigate('Perfil');
+    navigation.navigate('Perfil');
   };
 
   const handleOpenUsuarios = () => {
-    navigation?.navigate('Usuarios');
+    navigation.navigate('Usuarios');
   };
 
   return (

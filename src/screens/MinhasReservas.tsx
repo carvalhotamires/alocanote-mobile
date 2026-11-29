@@ -17,12 +17,12 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import * as Location from 'expo-location';
 import { useNavigation } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useAuth } from '../contexts/AuthContext';
 import { dataCy } from '../utils/dataCy';
 import { reservationService } from '../services/reservationService';
+import { locationService, LocationError } from '../services/locationService';
 import { getApiErrorMessage, isUnauthorizedError } from '../services/api';
 import { ReservationResponseDTO, ReservationStatus } from '../types';
 import { FeedbackBanner, FeedbackState } from '../components/FeedbackBanner/FeedbackBanner';
@@ -114,171 +114,6 @@ export function MinhasReservas() {
   const onRefresh = () => {
     setIsRefreshing(true);
     carregarReservas();
-  };
-
-  const obterEnderecoPorCoordenadas = async (lat: number, lng: number): Promise<string> => {
-    // 1. Geocodificação reversa nativa do dispositivo (Google Play Services / Apple CoreLocation)
-    if (Platform.OS !== 'web') {
-      try {
-        const locais = await Location.reverseGeocodeAsync({ latitude: lat, longitude: lng });
-        if (Array.isArray(locais) && locais.length > 0) {
-          const item = locais[0];
-          const numero =
-            item.streetNumber || (item.name && item.name !== item.street ? item.name : null);
-          const ruaNumero = [item.street, numero].filter(Boolean).join(', ');
-          const cidadeUf = [item.city || item.subregion, item.region].filter(Boolean).join(' - ');
-          const cep = item.postalCode ? `CEP ${item.postalCode}` : null;
-
-          const partes = [ruaNumero, item.district, cidadeUf, cep].filter(Boolean);
-          if (partes.length > 0 && (ruaNumero || item.district)) {
-            return partes.join(', ');
-          }
-        }
-      } catch {
-        // Continua para Nominatim abaixo
-      }
-    }
-
-    // 2. Geocodificação reversa via OpenStreetMap Nominatim
-    try {
-      const response = await fetch(
-        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`,
-        {
-          headers: {
-            'Accept-Language': 'pt-BR',
-            'User-Agent': 'AlocaNoteApp/1.0',
-          },
-        }
-      );
-      if (response.ok) {
-        const data = await response.json();
-        if (data?.address) {
-          const addr = data.address;
-          const rua = addr.road || addr.pedestrian || addr.suburb;
-          const numero = addr.house_number;
-          const ruaNumero = [rua, numero].filter(Boolean).join(', ');
-          const bairro = addr.suburb || addr.neighbourhood || addr.quarter;
-          const cidade = addr.city || addr.town || addr.municipality || addr.village;
-          const estado = addr.state_code || addr.state;
-          const cidadeUf = [cidade, estado].filter(Boolean).join(' - ');
-          const cep = addr.postcode ? `CEP ${addr.postcode}` : null;
-
-          const partes = [ruaNumero, bairro !== rua ? bairro : null, cidadeUf, cep].filter(Boolean);
-          if (partes.length > 0) {
-            return partes.join(', ');
-          }
-        }
-        if (data?.display_name) {
-          return data.display_name;
-        }
-      }
-    } catch {
-      // Fallback para coordenadas formatadas
-    }
-
-    return `Coordenadas GPS: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
-  };
-
-  const obterPosicaoAtualDispositivo = async (
-    mostrarAlerta = false,
-    onFeedback?: (msg: FeedbackState) => void
-  ): Promise<{
-    latitude: number;
-    longitude: number;
-    address: string;
-  } | null> => {
-    const emitirFeedback = onFeedback || setFeedback;
-
-    // 1. Usa o GPS nativo via expo-location (Android / iOS / Web)
-    try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        if (mostrarAlerta) {
-          emitirFeedback({
-            type: 'warning',
-            title: 'Permissão de localização',
-            message:
-              'Permita o acesso à localização (GPS) nas configurações do aparelho para detectar seu endereço atual com precisão.',
-          });
-        }
-        return null;
-      }
-
-      const servicoAtivo = await Location.hasServicesEnabledAsync();
-      if (!servicoAtivo) {
-        if (mostrarAlerta) {
-          emitirFeedback({
-            type: 'warning',
-            title: 'GPS desativado',
-            message:
-              'Ative a localização (GPS) do seu aparelho e tente tocar em "Detectar Local" novamente.',
-          });
-        }
-        return null;
-      }
-
-      let position: Location.LocationObject | null = null;
-      try {
-        position = await Location.getCurrentPositionAsync({
-          accuracy: Location.Accuracy.Highest,
-        });
-      } catch {
-        try {
-          position = await Location.getCurrentPositionAsync({
-            accuracy: Location.Accuracy.Balanced,
-          });
-        } catch {
-          position = await Location.getLastKnownPositionAsync();
-        }
-      }
-
-      if (position?.coords) {
-        const { latitude, longitude } = position.coords;
-        const address = await obterEnderecoPorCoordenadas(latitude, longitude);
-        return { latitude, longitude, address };
-      }
-    } catch {
-      // Continua para tentativa via navigator.geolocation (Web)
-    }
-
-    // 2. Fallback para navigator.geolocation (navegadores Web)
-    const geo = (globalThis as any)?.navigator?.geolocation;
-    if (geo && typeof geo.getCurrentPosition === 'function') {
-      try {
-        const coords = await new Promise<{ latitude: number; longitude: number }>(
-          (resolve, reject) => {
-            geo.getCurrentPosition(
-              (pos: any) =>
-                resolve({
-                  latitude: pos.coords.latitude,
-                  longitude: pos.coords.longitude,
-                }),
-              (err: any) => reject(err),
-              { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 }
-            );
-          }
-        );
-        const address = await obterEnderecoPorCoordenadas(coords.latitude, coords.longitude);
-        return { latitude: coords.latitude, longitude: coords.longitude, address };
-      } catch {
-        if (mostrarAlerta) {
-          emitirFeedback({
-            type: 'warning',
-            title: 'Não foi possível detectar o local',
-            message:
-              'Verifique se a permissão de localização e o GPS estão ativados ou digite o CEP/endereço manualmente.',
-          });
-        }
-      }
-    } else if (mostrarAlerta) {
-      emitirFeedback({
-        type: 'warning',
-        title: 'Não foi possível detectar o local',
-        message: 'Verifique se o GPS está ativado ou digite o CEP/endereço manualmente.',
-      });
-    }
-
-    return null;
   };
 
   const pesquisarEnderecosAPI = async (termo: string): Promise<PlaceSearchResult[]> => {
@@ -393,11 +228,35 @@ export function MinhasReservas() {
       setCheckInFeedback(null);
     }
     try {
-      const pos = await obterPosicaoAtualDispositivo(manual, setCheckInFeedback);
-      if (pos) {
-        setCheckInLatitude(pos.latitude);
-        setCheckInLongitude(pos.longitude);
-        setCheckInAddress(pos.address);
+      const pos = await locationService.getCurrentLocationOnDemand();
+      setCheckInLatitude(pos.latitude);
+      setCheckInLongitude(pos.longitude);
+      setCheckInAddress(pos.address);
+    } catch (err: any) {
+      if (manual) {
+        if (err instanceof LocationError && err.code === 'PERMISSION_DENIED') {
+          setCheckInFeedback({
+            type: 'warning',
+            title: 'Permissão de localização',
+            message:
+              'Permita o acesso à localização em primeiro plano nas configurações do aparelho/navegador para detectar seu endereço com precisão.',
+          });
+        } else if (err instanceof LocationError && err.code === 'SERVICES_DISABLED') {
+          setCheckInFeedback({
+            type: 'warning',
+            title: 'GPS desativado',
+            message:
+              'Ative a localização (GPS) do seu aparelho e tente tocar em "Detectar Local" novamente.',
+          });
+        } else {
+          setCheckInFeedback({
+            type: 'warning',
+            title: 'Não foi possível detectar o local',
+            message:
+              err?.message ||
+              'Verifique se a permissão de localização e o GPS estão ativados ou digite o CEP/endereço manualmente.',
+          });
+        }
       } else if (reservaRef?.locationName && !checkInAddress) {
         setCheckInAddress(reservaRef.locationName);
       }
@@ -449,31 +308,79 @@ export function MinhasReservas() {
     setCheckInLongitude(null);
     setCheckInSuggestions([]);
     setCheckInModalVisible(true);
-    capturarLocalizacaoCheckIn(reserva);
+    // Localização não é capturada passivamente ao abrir o modal; apenas sob demanda
   };
 
   const handleConfirmarCheckIn = async () => {
     if (!selectedReservaCheckIn) return;
     setCheckInFeedback(null);
 
-    const enderecoFinal = checkInAddress.trim();
-    if (!enderecoFinal) {
-      setCheckInFeedback({
-        type: 'warning',
-        title: 'Local obrigatório',
-        message: 'Confirme o endereço ou referência do local de retirada antes de concluir o check-in.',
-      });
-      return;
-    }
+    let enderecoFinal = checkInAddress.trim();
+    let lat = checkInLatitude;
+    let lng = checkInLongitude;
 
     setIsSubmittingCheckIn(true);
     setLoadingActionId(selectedReservaCheckIn.id);
+
     try {
+      // Obtenção pontual on-demand da localização real no momento da confirmação da retirada
+      if (lat == null || lng == null) {
+        try {
+          const loc = await locationService.getCurrentLocationOnDemand();
+          lat = loc.latitude;
+          lng = loc.longitude;
+          setCheckInLatitude(lat);
+          setCheckInLongitude(lng);
+          if (!enderecoFinal || enderecoFinal === 'Loja Central') {
+            enderecoFinal = loc.address;
+            setCheckInAddress(loc.address);
+          }
+        } catch (locErr: any) {
+          if (locErr instanceof LocationError && locErr.code === 'PERMISSION_DENIED') {
+            setCheckInFeedback({
+              type: 'warning',
+              title: 'Permissão de Localização Obrigatória',
+              message:
+                'A permissão de localização é necessária para validar o local da retirada do notebook. Por favor, autorize nas configurações do seu navegador ou dispositivo para prosseguir.',
+            });
+            return;
+          }
+          if (locErr instanceof LocationError && locErr.code === 'SERVICES_DISABLED') {
+            setCheckInFeedback({
+              type: 'warning',
+              title: 'GPS Desativado',
+              message:
+                'O GPS do seu dispositivo está desativado. Ative a localização nas configurações do aparelho para validar a retirada.',
+            });
+            return;
+          }
+          if (!enderecoFinal) {
+            setCheckInFeedback({
+              type: 'warning',
+              title: 'Localização Obrigatória',
+              message:
+                locErr?.message ||
+                'Não foi possível obter sua localização atual para validar o check-in. Verifique a permissão ou digite o endereço.',
+            });
+            return;
+          }
+        }
+      }
+
+      if (!enderecoFinal) {
+        setCheckInFeedback({
+          type: 'warning',
+          title: 'Local obrigatório',
+          message: 'Confirme o endereço ou referência do local de retirada antes de concluir o check-in.',
+        });
+        return;
+      }
+
       await reservationService.checkInReservation(selectedReservaCheckIn.id, {
         locationType: checkInLocationType,
         address: enderecoFinal,
-        latitude: checkInLatitude,
-        longitude: checkInLongitude,
+        latitude: lat,
+        longitude: lng,
       });
 
       const localTipoTexto = checkInLocationType === 'LOJA' ? 'Na Loja' : 'Outro Local';
@@ -507,11 +414,35 @@ export function MinhasReservas() {
       setReturnFeedback(null);
     }
     try {
-      const pos = await obterPosicaoAtualDispositivo(manual, setReturnFeedback);
-      if (pos) {
-        setReturnLatitude(pos.latitude);
-        setReturnLongitude(pos.longitude);
-        setReturnAddress(pos.address);
+      const pos = await locationService.getCurrentLocationOnDemand();
+      setReturnLatitude(pos.latitude);
+      setReturnLongitude(pos.longitude);
+      setReturnAddress(pos.address);
+    } catch (err: any) {
+      if (manual) {
+        if (err instanceof LocationError && err.code === 'PERMISSION_DENIED') {
+          setReturnFeedback({
+            type: 'warning',
+            title: 'Permissão de localização',
+            message:
+              'Permita o acesso à localização em primeiro plano nas configurações do aparelho/navegador para detectar seu endereço com precisão.',
+          });
+        } else if (err instanceof LocationError && err.code === 'SERVICES_DISABLED') {
+          setReturnFeedback({
+            type: 'warning',
+            title: 'GPS desativado',
+            message:
+              'Ative a localização (GPS) do seu aparelho e tente tocar em "Detectar Local" novamente.',
+          });
+        } else {
+          setReturnFeedback({
+            type: 'warning',
+            title: 'Não foi possível detectar o local',
+            message:
+              err?.message ||
+              'Verifique se a permissão de localização e o GPS estão ativados ou digite o CEP/endereço manualmente.',
+          });
+        }
       }
     } finally {
       setIsGettingReturnLocation(false);
@@ -629,8 +560,7 @@ export function MinhasReservas() {
     setReturnPhotoBase64(null);
     setReturnModalVisible(true);
 
-    // Dispara automaticamente a captura do local e a abertura automática da câmera
-    capturarLocalizacaoDevolucao();
+    // Localização não é capturada passivamente ao abrir o modal; apenas sob demanda
     setTimeout(() => {
       capturarFotoDevolucao(false);
     }, 350);
@@ -640,7 +570,7 @@ export function MinhasReservas() {
     if (!selectedReservaReturn) return;
     setReturnFeedback(null);
 
-    const enderecoFinal = returnAddress.trim();
+    let enderecoFinal = returnAddress.trim();
     if (!enderecoFinal) {
       setReturnFeedback({
         type: 'warning',
@@ -661,14 +591,62 @@ export function MinhasReservas() {
       return;
     }
 
+    let lat = returnLatitude;
+    let lng = returnLongitude;
+
     setIsSubmittingReturn(true);
     setLoadingActionId(selectedReservaReturn.id);
+
     try {
+      // Obtenção pontual on-demand da localização real no momento da confirmação da devolução
+      if (lat == null || lng == null) {
+        try {
+          const loc = await locationService.getCurrentLocationOnDemand();
+          lat = loc.latitude;
+          lng = loc.longitude;
+          setReturnLatitude(lat);
+          setReturnLongitude(lng);
+          if (!enderecoFinal || enderecoFinal === 'Loja Central') {
+            enderecoFinal = loc.address;
+            setReturnAddress(loc.address);
+          }
+        } catch (locErr: any) {
+          if (locErr instanceof LocationError && locErr.code === 'PERMISSION_DENIED') {
+            setReturnFeedback({
+              type: 'warning',
+              title: 'Permissão de Localização Obrigatória',
+              message:
+                'A permissão de localização é necessária para validar o local de devolução do notebook. Por favor, autorize nas configurações do seu navegador ou dispositivo para prosseguir.',
+            });
+            return;
+          }
+          if (locErr instanceof LocationError && locErr.code === 'SERVICES_DISABLED') {
+            setReturnFeedback({
+              type: 'warning',
+              title: 'GPS Desativado',
+              message:
+                'O GPS do seu dispositivo está desativado. Ative a localização nas configurações do aparelho para registrar a devolução.',
+            });
+            return;
+          }
+          if (!enderecoFinal) {
+            setReturnFeedback({
+              type: 'warning',
+              title: 'Localização Necessária',
+              message:
+                locErr?.message ||
+                'Não foi possível obter sua localização atual para registrar a devolução. Verifique a permissão ou digite o endereço.',
+            });
+            return;
+          }
+        }
+      }
+
       await reservationService.finishReservation(selectedReservaReturn.id, {
         locationType: returnLocationType,
         address: enderecoFinal,
-        latitude: returnLatitude,
-        longitude: returnLongitude,
+        latitude: lat,
+        longitude: lng,
         photoUrl: returnPhotoBase64,
       });
 

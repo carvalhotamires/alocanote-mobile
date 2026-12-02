@@ -7,7 +7,7 @@ export const USER_STORAGE_KEY = '@alocanote:user';
 
 const BACKEND_PORT = '8082';
 const FALLBACK_LAN_IP = '192.168.18.9';
-const CLOUD_PROD_API_URL = 'https://alocanote-backend-1.onrender.com';
+const CLOUD_PROD_API_URL = 'https://alocanote-backend-7c5x.onrender.com';
 
 type UnauthorizedCallback = () => void;
 let onUnauthorizedCallback: UnauthorizedCallback | null = null;
@@ -145,7 +145,12 @@ export function resolveApiBaseUrl(): string {
     return normalizedPortUrl;
   }
 
-  // 5. IP fallback padrão
+  // 5. Em build nativo de produção/standalone, sempre usa o backend em nuvem
+  if (!__DEV__) {
+    return CLOUD_PROD_API_URL;
+  }
+
+  // 6. IP fallback padrão (apenas desenvolvimento local)
   return `http://${FALLBACK_LAN_IP}:${BACKEND_PORT}`;
 }
 

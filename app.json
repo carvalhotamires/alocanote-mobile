@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "alocanote-app",
+    "name": "AlocaNote",
     "slug": "alocanote-app",
     "scheme": "alocanote",
     "version": "1.0.0",
@@ -13,6 +13,7 @@
     },
     "android": {
       "package": "com.alocanote.app",
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -37,6 +38,13 @@
         {
           "locationWhenInUsePermission": "Permitir que o AlocaNote acesse sua localização para registrar o local de retirada e devolução do notebook.",
           "isAndroidBackgroundLocationEnabled": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Permitir que o AlocaNote acesse suas fotos para selecionar sua foto de perfil ou comprovante de devolução.",
+          "cameraPermission": "Permitir que o AlocaNote use a câmera para registrar a foto de devolução do notebook."
         }
       ],
       "expo-status-bar"
